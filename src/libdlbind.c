@@ -175,13 +175,13 @@ void do_reload(void *h)
 	 * but I think I never got it working as intended with gdb. */
 	struct link_map *l = (struct link_map *) h;
 	void *old_load_addr = (void*) l->l_addr;
-	char *copied = strdup(l->l_name);
 
 	/* Un-relocate any relocations applied by ld.so.
 	 * We didn't create any relocation records, so we are mostly okay.
 	 * BUT ld.so also relocates certain d_ptr values in the .dynamic section.
 	 * So undo that bit. */
 #ifndef FAKE_RELOAD
+	char *copied = strdup(l->l_name);
 	Elf64_Dyn *found_dynsym_ent = dynamic_lookup(l->l_ld, DT_SYMTAB);
 	if ((char*) found_dynsym_ent->d_un.d_ptr >= (char*) l->l_addr)
 	{
@@ -244,10 +244,13 @@ void do_reload(void *h)
 	void *new_handle = dlopen(copied, RTLD_NOW | RTLD_GLOBAL /*| RTLD_NODELETE*/);
 	dlbind_open_active_on = NULL;
 	assert(new_handle);
+	free(copied);
 #else /* FAKE_RELOAD */
 	struct link_map *old_handle = l;
 	void *new_handle = old_handle;
 	void (*r_brk)(void) = (void*) find_r_debug()->r_brk;
+	/* No breakpoint there (int3) means no debugger to signal to. */
+	if (*(unsigned char *) r_brk != 0xcc) return;
 
 	/* Temporarily remove it from the linked list and signal to the debugger.
 	 * HACK: this is racy. */
@@ -261,7 +264,6 @@ void do_reload(void *h)
 #endif
 	/* It's important we get the old load address back. */
 	assert((void*) ((struct link_map *) new_handle)->l_addr == (old_load_addr));
-	free(copied);
 	// return new_handle;
 }
 
